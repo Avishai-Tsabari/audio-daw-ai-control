@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cubase": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/audio-daw-ai-control", "python", "-m", "daw_ai_control.server"]
+    }
+  }
+}
