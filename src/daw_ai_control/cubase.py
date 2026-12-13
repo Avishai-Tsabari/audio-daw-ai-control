@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import time
 
@@ -35,6 +36,13 @@ MUTATING_OPS ={"cmd", "set", "setplugin"}
 SETUP_HINT = ("Check that loopMIDI is running with ports 'ClaudeToCubase' and 'CubaseToClaude', "
               "Cubase is open with a project loaded and no dialog is waiting, and the "
               "'Claude Bridge' device shows in the MIDI Remote tab.")
+# Transport parameters used while recording notes into a track.
+REC = {"position": 4023, "seconds": 4101, "format": 4025, "format2": 4102, "playing": 4015,
+       "recording": 4019, "signature": 4027, "start_mode": 4108}
+REC_SWITCHES = {"cycle": 4022, "punch in": 4020, "punch out": 4021, "precount": 4100, "pre-roll": 4037}
+NOT_MIDI_TRACK = ("audio", "output", "input", "group", "fx", "vca")
+MAX_RECORD_SECONDS = 120.0
+MAX_NOTES = 2000
 RISKY_COMMAND = re.compile(r"\b(quit|close|revert)\b", re.IGNORECASE)
 
 
@@ -312,3 +320,206 @@ class Cubase:
         if result["canPerform"] is False:
             result["note"] = "Cubase reports this command cannot run in the current context."
         return result
+
+    # -- recording notes ----------------------------------------------------
+
+    def _transport_values(self, tags) -> dict:
+        values = self.call("tree", root="transport", depth=0, tags=list(tags)).get("p", {})
+        return {int(tag): value for tag, value in values.items()}
+
+    def record_midi(self, channel: str | int, notes: list[dict], start_bar: int = 1) -> dict:
+        """Play notes into a record-enabled track while Cubase records.
+
+        The MIDI Remote API cannot create parts, so the notes are performed in
+        real time on the bridge's MIDI port, which Cubase also treats as a
+        normal MIDI input. Everything changed on the way is put back.
+        """
+        events, total_beats = _note_events(notes)
+        if start_bar < 1:
+            raise BridgeError("start_bar must be 1 or higher")
+        rows = self.channels()
+        target = self.find_channel(channel)
+        if any(word in target["type"].lower() for word in NOT_MIDI_TRACK):
+            raise BridgeError(f"'{target['name']}' is a {target['type']}; notes need an instrument or MIDI track")
+        base = self.call("node", root="transport")["id"]
+        before = self._transport_values(list(REC.values()) + list(REC_SWITCHES.values()))
+        if before.get(REC["playing"]) == "On" or before.get(REC["recording"]) == "On":
+            raise BridgeError("Cubase is playing or recording. Stop the transport, then try again.")
+        if before.get(REC["format"]) != "Bars+Beats" or before.get(REC["format2"]) != "Seconds":
+            raise BridgeError("Set the transport's primary time display to Bars+Beats and the "
+                              "secondary one to Seconds; the bridge reads the tempo from them.")
+        top, bottom = (int(n) for n in before[REC["signature"]].split("/"))
+        bar_beats = top * 4 / bottom
+        bars = max(1, math.ceil(total_beats / bar_beats - 1e-9))
+
+        def seconds_at(bar: int) -> float:
+            want = f"{bar}.1.1.0"
+            self.set_value(base, REC["position"], want, root="transport")
+            deadline = time.monotonic() + 1.0
+            while True:
+                now = self._transport_values([REC["position"], REC["seconds"]])
+                if now[REC["position"]].replace(" ", "") == want:
+                    return _clock_seconds(now[REC["seconds"]])
+                if time.monotonic() > deadline:
+                    raise BridgeError(f"Cubase did not move the cursor to bar {bar}")
+                time.sleep(0.03)
+
+        restore: list = []  # (description, callable), run in reverse order
+        sounding: set[int] = set()
+        started = False
+        problems: list[str] = []
+        try:
+            restore.append(("cursor position", lambda: self.set_value(
+                base, REC["position"], before[REC["position"]].replace(" ", ""), root="transport")))
+            # The region's start and end in seconds give the tempo (taken as constant across it).
+            end_seconds = seconds_at(start_bar + bars)
+            start_seconds = seconds_at(start_bar)
+            beat_seconds = (end_seconds - start_seconds) / (bars * bar_beats)
+            if end_seconds - start_seconds > MAX_RECORD_SECONDS:
+                raise BridgeError(f"{bars} bars take {end_seconds - start_seconds:.0f}s to record; "
+                                  f"the limit is {MAX_RECORD_SECONDS:.0f}s. Send the notes in shorter sections.")
+            # One bar of run-up lets the clock sync settle before the first note.
+            if start_bar > 1:
+                lead_seconds = seconds_at(start_bar - 1)
+            else:
+                lead_seconds = start_seconds
+
+            for name, tag in REC_SWITCHES.items():
+                if before.get(tag) == "On":
+                    self.set_value(base, tag, False, root="transport")
+                    restore.append((name, lambda tag=tag: self.set_value(base, tag, True, root="transport")))
+            mode = before.get(REC["start_mode"])
+            if mode != "Start at Cursor":
+                self.set_value(base, REC["start_mode"], "Start at Cursor", root="transport")
+                restore.append(("record start mode", lambda: self.set_value(
+                    base, REC["start_mode"], mode, root="transport")))
+
+            # Only the target may be armed, or other tracks would record too.
+            selected = [r["id"] for r in rows if r.get("selected") == "On"]
+            armed = [r["id"] for r in rows if r.get("record_enable") == "On"]
+            self.set_value(target["id"], CHANNEL["selected"], True)
+            self.set_value(target["id"], CHANNEL["record_enable"], True)
+            for row in self.channels():
+                if row["id"] != target["id"] and row.get("record_enable") == "On":
+                    self.set_value(row["id"], CHANNEL["record_enable"], False)
+
+            def restore_tracks() -> None:
+                now = {r["id"]: r for r in self.channels()}
+                for other in selected[:1]:
+                    if other in now and other != target["id"]:
+                        self.set_value(other, CHANNEL["selected"], True)
+                for row_id, row in now.items():
+                    wanted = "On" if row_id in armed else "Off"
+                    if row.get("record_enable") not in (None, wanted):
+                        self.set_value(row_id, CHANNEL["record_enable"], wanted == "On")
+            restore.append(("track selection and record-enable", restore_tracks))
+
+            if not self.run_command("Transport", "Record")["triggered"]:
+                raise BridgeError("Cubase cannot start recording right now")
+            started = True
+            offset, uncertainty = self._sync_clock(lead_seconds, start_seconds + events[0][0] * beat_seconds)
+
+            bridge = self._bridge
+            late = 0
+            for beat, is_on, pitch, velocity in events:
+                due = offset + start_seconds + beat * beat_seconds
+                if is_on and time.perf_counter() - due > 0.01:
+                    late += 1
+                _wait_until(due)
+                if is_on:
+                    bridge.send_midi([0x90, pitch, velocity])
+                    sounding.add(pitch)
+                else:
+                    bridge.send_midi([0x80, pitch, 0])
+                    sounding.discard(pitch)
+            _wait_until(time.perf_counter() + 0.25)
+        finally:
+            if self._bridge is not None:
+                for pitch in sounding:
+                    self._bridge.send_midi([0x80, pitch, 0])
+            if started:
+                try:
+                    self.run_command("Transport", "Stop")
+                    time.sleep(0.3)
+                except BridgeError as error:
+                    problems.append(f"stop: {error}")
+            for name, undo in reversed(restore):
+                try:
+                    undo()
+                except BridgeError as error:
+                    problems.append(f"{name}: {error}")
+
+        out = {"channel": target["name"], "notes": len(events) // 2, "from_bar": start_bar, "bars": bars,
+               "tempo": round(60 / beat_seconds, 2), "sync_uncertainty_ms": round(uncertainty * 1000, 1)}
+        if late:
+            out["late_notes"] = late
+            out["note"] = ("Some notes at the very start were sent late because recording had no run-up "
+                           "(bar 1). Quantize the part, or start at bar 2 or later.")
+        if problems:
+            out["not_restored"] = problems
+        return out
+
+    def _sync_clock(self, lead_seconds: float, first_note_seconds: float) -> tuple[float, float]:
+        """Find the wall-clock time of project second 0 while Cubase rolls.
+
+        Each reading of the project time was taken somewhere between sending
+        the request and getting the reply, which bounds the answer from both
+        sides; more readings tighten the bounds."""
+        low, high, good = -math.inf, math.inf, 0
+        give_up = time.perf_counter() + 4.0
+        while True:
+            sent = time.perf_counter()
+            now = self._transport_values([REC["seconds"], REC["recording"]])
+            got = time.perf_counter()
+            project = _clock_seconds(now[REC["seconds"]])
+            if now.get(REC["recording"]) == "On" and project > lead_seconds + 0.02:
+                low, high, good = max(low, sent - project), min(high, got - project), good + 1
+                offset = (low + high) / 2
+                if good >= 3 and (good >= 25 or offset + first_note_seconds - got < 0.2):
+                    return offset, abs(high - low) / 2
+            elif got > give_up:
+                raise BridgeError("Cubase did not start recording. A dialog may be open, or the "
+                                  "track could not be record-enabled.")
+
+
+def _clock_seconds(text: str) -> float:
+    """'0:07:49.022' -> 469.022"""
+    total = 0.0
+    for part in text.strip().split(":"):
+        total = total * 60 + float(part)
+    return total
+
+
+def _wait_until(due: float) -> None:
+    while True:
+        left = due - time.perf_counter()
+        if left <= 0:
+            return
+        if left > 0.025:
+            time.sleep(left - 0.02)  # sleep most of it, then spin for accuracy
+
+
+def _note_events(notes: list[dict]) -> tuple[list[tuple[float, int, int, int]], float]:
+    """Validate notes and return (beat, is_on, pitch, velocity) events in send
+    order, plus the beat where the last note ends."""
+    if not notes:
+        raise BridgeError("give at least one note")
+    if len(notes) > MAX_NOTES:
+        raise BridgeError(f"too many notes ({len(notes)}); the limit is {MAX_NOTES}")
+    events = []
+    end = 0.0
+    for index, note in enumerate(notes):
+        try:
+            pitch, start, length = int(note["pitch"]), float(note["start"]), float(note["length"])
+            velocity = int(note.get("velocity", 100))
+        except (KeyError, TypeError, ValueError):
+            raise BridgeError(f"note {index} needs numeric pitch, start and length: {note}") from None
+        if not (0 <= pitch <= 127 and 1 <= velocity <= 127 and start >= 0 and length > 0):
+            raise BridgeError(f"note {index} is out of range (pitch 0-127, velocity 1-127, "
+                              f"start >= 0, length > 0): {note}")
+        events.append((start, 1, pitch, velocity))
+        events.append((start + length, 0, pitch, 0))
+        end = max(end, start + length)
+    # At the same instant, note-offs go first so a repeated pitch retriggers.
+    events.sort(key=lambda e: (e[0], e[1]))
+    return events, end

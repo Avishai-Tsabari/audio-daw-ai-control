@@ -21,8 +21,10 @@ Parameters take either display text exactly as Cubase shows it ("-6.0", "On",
 "L20") or a normalized number from 0 to 1. Anything Cubase can bind to a key
 can be triggered with run_command; use search_commands to find the exact name.
 
-Limits: timeline content (notes, audio events, parts) cannot be read or edited,
-and commands that open a dialog stop at the dialog for the user to complete.
+Limits: timeline content (notes, audio events, parts) cannot be read or edited.
+The one way to add notes is record_midi, which plays them into a track in real
+time while Cubase records. Commands that open a dialog stop at the dialog for
+the user to complete.
 Changes go to the user's real project; they are undoable in Cubase."""
 
 server = MCPServer("cubase", instructions=INSTRUCTIONS)
@@ -181,6 +183,26 @@ def set_transport(
                 cubase.set_value(base, TRANSPORT[name], value, root="transport")
         return cubase.transport()
     return reply(build)
+
+
+@server.tool()
+def record_midi(channel: str, notes: list[dict], start_bar: int = 1) -> str:
+    """Write notes onto an instrument or MIDI track by playing them into
+    Cubase while it records. Runs in real time: 8 bars take as long as 8 bars
+    play, up to 120 seconds per call. The transport must be stopped. Cubase
+    creates a new part; existing parts are not edited. Timing is close but
+    not sample-exact, so suggest quantizing the part afterwards.
+
+    channel: name or id of the track to record on. Its MIDI input must be
+        "All MIDI Inputs" (the Cubase default).
+    notes: list of {"pitch": 0-127 (60 = middle C), "start": beats,
+        "length": beats, "velocity": 1-127 (optional, default 100)}. Beats are
+        quarter notes counted from the downbeat of start_bar, so 0 is the
+        downbeat and 0.5 is an eighth note later.
+    start_bar: bar where beat 0 falls. Use 2 or later when possible: at bar 1
+        there is no run-up and the first notes can land late.
+    """
+    return reply(lambda: cubase.record_midi(channel, notes, start_bar))
 
 
 @server.tool()
