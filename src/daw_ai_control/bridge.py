@@ -1,4 +1,4 @@
-"""Client for the Claude Bridge MIDI Remote script running inside Cubase.
+"""Client for the AI Bridge MIDI Remote script running inside Cubase.
 
 Requests and replies are JSON objects carried in chunked SysEx messages:
 
@@ -15,8 +15,8 @@ import time
 import rtmidi
 
 HEADER = [0xF0, 0x7D, 0x43, 0x42]
-TO_CUBASE = "ClaudeToCubase"
-FROM_CUBASE = "CubaseToClaude"
+TO_CUBASE = "AIToCubase"
+FROM_CUBASE = "CubaseToAI"
 
 
 class BridgeError(RuntimeError):

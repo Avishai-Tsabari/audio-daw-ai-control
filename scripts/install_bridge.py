@@ -1,7 +1,7 @@
 """Build the bridge script with this machine's command table and install it.
 
 Reads every command from Cubase's Key Commands.xml, embeds the list in
-cubase/Claude_Bridge.js and copies the result into the MIDI Remote 'Local'
+cubase/AI_Bridge.js and copies the result into the MIDI Remote 'Local'
 scripts folder. Cubase picks it up on 'Reload Scripts' or at startup.
 """
 
@@ -13,7 +13,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent.parent / "cubase" / "Claude_Bridge.js"
+SOURCE = Path(__file__).resolve().parent.parent / "cubase" / "AI_Bridge.js"
 SCRIPTS = Path.home() / "Documents" / "Steinberg" / "Cubase" / "MIDI Remote" / "Driver Scripts"
 MARKER = "// @COMMANDS@"
 
@@ -54,7 +54,7 @@ def main() -> int:
         print(f"Expected exactly one '{MARKER}' line in {SOURCE}")
         return 1
     lines[marked[0]] = "var COMMANDS = " + json.dumps(commands, ensure_ascii=True, separators=(",", ":"))
-    target = SCRIPTS / "Local" / "Claude" / "Bridge" / "Claude_Bridge.js"
+    target = SCRIPTS / "Local" / "AI" / "Bridge" / "AI_Bridge.js"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"Installed {target} with {len(commands)} commands from {key_commands}")
