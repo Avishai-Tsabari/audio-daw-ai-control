@@ -32,9 +32,9 @@ _MOVE = "Move Selected Tracks/Channels to {} Available Position"
 MOVE_COMMANDS = {"up": _MOVE.format("Previous"), "down": _MOVE.format("Next"),
                  "top": _MOVE.format("First"), "bottom": _MOVE.format("Last")}
 MUTATING_OPS ={"cmd", "set", "setplugin"}
-SETUP_HINT = ("Check that loopMIDI is running with ports 'AIToCubase' and 'CubaseToAI', "
+SETUP_HINT = ("Check that loopMIDI is running with ports 'ClaudeToCubase' and 'CubaseToClaude', "
               "Cubase is open with a project loaded and no dialog is waiting, and the "
-              "'AI Bridge' device shows in the MIDI Remote tab.")
+              "'Claude Bridge' device shows in the MIDI Remote tab.")
 RISKY_COMMAND = re.compile(r"\b(quit|close|revert)\b", re.IGNORECASE)
 
 

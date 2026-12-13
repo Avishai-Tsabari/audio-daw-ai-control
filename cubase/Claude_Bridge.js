@@ -1,4 +1,4 @@
-// AI Bridge - MIDI Remote script that exposes Cubase to an external
+// Claude Bridge - MIDI Remote script that exposes Cubase to an external
 // process as a small JSON-RPC service carried over SysEx.
 //
 // ES5 only (Cubase runs scripts in an ES5 sandbox).
@@ -13,13 +13,13 @@ var BRIDGE_VERSION = '0.2.0'
 var HEADER = [0xf0, 0x7d, 0x43, 0x42]
 var DEFAULT_CHUNK = 200
 
-var driver = midiremote_api.makeDeviceDriver('AI', 'Bridge', 'daw-ai-control')
-var midiIn = driver.mPorts.makeMidiInput('fromClient')
-var midiOut = driver.mPorts.makeMidiOutput('toClient')
+var driver = midiremote_api.makeDeviceDriver('Claude', 'Bridge', 'daw-ai-control')
+var midiIn = driver.mPorts.makeMidiInput('fromClaude')
+var midiOut = driver.mPorts.makeMidiOutput('toClaude')
 
 driver.makeDetectionUnit().detectPortPair(midiIn, midiOut)
-    .expectInputNameStartsWith('AIToCubase')
-    .expectOutputNameStartsWith('CubaseToAI')
+    .expectInputNameStartsWith('ClaudeToCubase')
+    .expectOutputNameStartsWith('CubaseToClaude')
 
 //-----------------------------------------------------------------------------
 // Surface: one placeholder so the device has a visible layout.

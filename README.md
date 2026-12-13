@@ -42,8 +42,8 @@ Once connected, talk in plain language:
 
 ## Setup
 
-1. In loopMIDI, create two ports named exactly `AIToCubase` and
-   `CubaseToAI`. Do this before starting Cubase.
+1. In loopMIDI, create two ports named exactly `ClaudeToCubase` and
+   `CubaseToClaude`. Do this before starting Cubase.
 2. Clone this repo and install the bridge script into Cubase:
 
    ```
@@ -52,9 +52,9 @@ Once connected, talk in plain language:
 
    This reads your own `Key Commands.xml` so the bridge knows every command
    your Cubase has, and copies the script into
-   `Documents\Steinberg\Cubase\MIDI Remote\Driver Scripts\Local\AI\Bridge`.
+   `Documents\Steinberg\Cubase\MIDI Remote\Driver Scripts\Local\Claude\Bridge`.
 3. Start Cubase (or reload MIDI Remote scripts) and open a project. A
-   "AI Bridge" device should show in the MIDI Remote tab.
+   "Claude Bridge" device should show in the MIDI Remote tab.
 4. Register the server with your AI client. You do not start it yourself; the
    client launches it each session.
 
@@ -81,7 +81,7 @@ Once connected, talk in plain language:
 
 ## How it works
 
-`cubase/AI_Bridge.js` is a MIDI Remote driver script. It exchanges JSON
+`cubase/Claude_Bridge.js` is a MIDI Remote driver script. It exchanges JSON
 requests and replies with `src/daw_ai_control` as chunked SysEx messages over
 the two loopMIDI ports. The Python side wraps that link as an MCP server over
 stdio.
