@@ -67,6 +67,20 @@ Once connected, talk in plain language:
    Other clients: use the same command in their MCP config. See
    `.mcp.example.json` for the JSON form.
 
+## Using other names
+
+The bridge is named after Claude, but nothing in it depends on a particular
+model. To use your own names, change them in these places and rerun the
+installer:
+
+- Port names: `TO_CUBASE` and `FROM_CUBASE` in `src/daw_ai_control/bridge.py`,
+  and the two `expect...NameStartsWith` lines in `cubase/Claude_Bridge.js`.
+  Name your loopMIDI ports to match.
+- Device name: the `makeDeviceDriver('Claude', 'Bridge', ...)` line in
+  `cubase/Claude_Bridge.js`. Cubase expects the script at
+  `Local\<vendor>\<model>\<vendor>_<model>.js`, so also rename the file and
+  the target path in `scripts/install_bridge.py`.
+
 ## Tools
 
 | Tool | What it does |
