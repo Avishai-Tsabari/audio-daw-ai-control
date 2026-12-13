@@ -98,3 +98,7 @@ stdio.
 
 Changes to `main` go through a pull request and need the maintainer's
 approval.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

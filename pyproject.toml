@@ -3,6 +3,7 @@ name = "daw-ai-control"
 version = "0.1.0"
 description = "Control Cubase from an AI assistant through a MIDI Remote bridge script"
 requires-python = ">=3.11"
+license = "MIT"
 dependencies = [
     "mcp>=1.2.0",
     "python-rtmidi>=1.5.8",
