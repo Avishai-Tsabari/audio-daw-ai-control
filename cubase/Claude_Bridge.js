@@ -141,20 +141,50 @@ function walk(da, m, id, depth, budget, tags) {
     budget.left -= 1
     if (depth > 0 && typeof node.children === 'number' && node.children > 0) {
         node.kids = []
-        for (var i = 0; i < node.children && budget.left > 0; ++i) {
-            node.kids.push(walk(da, m, da.getChildObjectID(m, id, i), depth - 1, budget, tags))
+        var ids = childIds(da, m, id)
+        for (var i = 0; i < ids.length && budget.left > 0; ++i) {
+            node.kids.push(walk(da, m, ids[i], depth - 1, budget, tags))
         }
     }
     return node
 }
 
+function isChannel(da, m, id) {
+    var type = call(da, 'getObjectTypeName', [m, id])
+    return typeof type === 'string' && type.length > 7 && type.indexOf('Channel') === type.length - 7
+}
+
+// Child ids without repeats. After channels are added, Cubase can report the
+// right number of mixer channels but repeat the last one in place of another
+// (seen on 16.0.5: an input channel vanished from the list). Channels lost that
+// way still answer by id, so they are found by scanning the id range.
+var SCAN_PAST = 1000
+function childIds(da, m, parent) {
+    var count = da.getNumberOfChildObjects(m, parent)
+    var ids = []
+    var seen = {}
+    var highest = parent
+    for (var i = 0; i < count; ++i) {
+        var id = da.getChildObjectID(m, parent, i)
+        if (seen[id]) continue
+        seen[id] = true
+        ids.push(id)
+        if (id > highest) highest = id
+    }
+    if (ids.length < count && parent === da.getBaseObjectID(m)) {
+        for (var probe = parent + 1; probe <= highest + SCAN_PAST && ids.length < count; ++probe) {
+            if (!seen[probe] && isChannel(da, m, probe)) ids.push(probe)
+        }
+    }
+    return ids
+}
+
 // One compact row per mixer channel, with pan read from the channel's panner.
 function listChannels(da, m, tags) {
-    var base = da.getBaseObjectID(m)
-    var count = da.getNumberOfChildObjects(m, base)
+    var ids = childIds(da, m, da.getBaseObjectID(m))
     var rows = []
-    for (var i = 0; i < count; ++i) {
-        var id = da.getChildObjectID(m, base, i)
+    for (var i = 0; i < ids.length; ++i) {
+        var id = ids[i]
         var row = {
             id: id,
             title: call(da, 'getObjectTitle', [m, id]),

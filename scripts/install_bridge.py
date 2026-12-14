@@ -19,8 +19,16 @@ MARKER = "// @COMMANDS@"
 
 
 def find_key_commands() -> Path | None:
+    """The newest installed Cubase version's file, or the path given as the first argument."""
+    if len(sys.argv) > 1:
+        return Path(sys.argv[1])
     root = Path(os.environ.get("APPDATA", "")) / "Steinberg"
-    candidates = sorted(root.glob("Cubase *_64/Key Commands.xml"), key=lambda p: p.stat().st_mtime)
+
+    def version(path: Path) -> int:
+        digits = "".join(c for c in path.parent.name if c.isdigit())
+        return int(digits[:-2] or 0)  # "Cubase 16_64" -> 16
+
+    candidates = sorted(root.glob("Cubase *_64/Key Commands.xml"), key=version)
     return candidates[-1] if candidates else None
 
 
