@@ -41,6 +41,9 @@ Once connected, talk in plain language:
 - **It acts on your real project.** Changes are live. They are undoable in
   Cubase with Ctrl+Z.
 
+More detail on how Cubase behaves, and why the code works the way it does, is
+in [docs/cubase-notes.md](docs/cubase-notes.md).
+
 ## Requirements
 
 - Windows (the installer and the virtual MIDI ports are Windows-only for now)

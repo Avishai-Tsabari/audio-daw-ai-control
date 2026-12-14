@@ -194,6 +194,8 @@ def record_midi(channel: str, notes: list[dict], start_bar: int = 1) -> str:
     not sample-exact, so suggest quantizing the part afterwards. The part
     covers whole bars: recording stops just before the bar line after the
     last note, and a note that reaches that line is cut slightly short.
+    From bar 2 on, Cubase plays one bar of run-up and punches in at start_bar
+    (the left locator and punch-in are set for the take and put back after).
 
     channel: name or id of the track to record on. Its MIDI input must be
         "All MIDI Inputs" (the Cubase default).
