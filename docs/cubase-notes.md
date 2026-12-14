@@ -46,6 +46,33 @@ Choose them once in the window; Cubase remembers them. With the window open,
 `Audio Export / Perform Audio Export` starts the export. The range defaults to
 the left and right locators.
 
+## MediaBay
+
+- **The index is a SQLite file.** Cubase 16 keeps it at
+  `%LOCALAPPDATA%\Steinberg\Steinberg MediaBay Server\mediabay3.db`; older
+  versions kept one per application under `%APPDATA%\Steinberg\<app>\`.
+  `search_media` opens it read-only. Set `DAW_MEDIABAY_DB` to use another
+  file. The format is undocumented and was read from Cubase 16 only.
+- **Fields worth knowing.** Each `media` row has a name, type, category and
+  sub category (`Bass|E. Bass`), style, character (often `Major` or
+  `Minor`), tempo, length in beats, signature, library and rating.
+  `MusicalRootKey` is a pitch class 0-11 for loops and a MIDI note number for
+  some one-shots, so the key is the value mod 12; -1 means none.
+- **Most content is not a file.** Items inside Steinberg's `.vstsound`
+  libraries have `vstsound://` URLs and can only be opened by MediaBay.
+  Loose files have `file://<volume id in hex>/<path>`; the `volumes` table
+  gives each volume's drive.
+- **The index can be stale.** It may list items from libraries that are no
+  longer installed, and its matches differ a little from MediaBay's own
+  search.
+- **Inserting from MediaBay can't be automated safely.** The MIDI Remote
+  API does not reach MediaBay, and its window exposes nothing to Windows UI
+  Automation. Commands such as `Media / Insert into Project at Cursor` act on
+  the selection in MediaBay, which only the user can make. Keystrokes sent to
+  type a search are unsafe: when the search box loses focus they become
+  Cubase key commands (a space started playback, and other keys switched the
+  time display to seconds).
+
 ## Developing the bridge
 
 - A running MCP server keeps the Python code it started with. After changing

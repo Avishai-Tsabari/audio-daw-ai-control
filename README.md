@@ -24,6 +24,7 @@ Once connected, talk in plain language:
 - "Set the locators to bars 5-9 and turn on cycle"
 - "Render the selected part in place"
 - "Record a four-bar house stab pattern in A minor on the stabs track, from bar 5"
+- "Find bass loops in MediaBay around 140 BPM in G# minor"
 
 ## Limits
 
@@ -36,6 +37,9 @@ Once connected, talk in plain language:
   is close but not exact, so quantize the new part if it matters. The track's
   MIDI input must be "All MIDI Inputs", and the transport's time displays must
   be Bars+Beats (primary) and Seconds (secondary).
+- **MediaBay is search-only.** `search_media` finds samples, loops and
+  presets by name and tags, but cannot put them into the project; you drag
+  in the one it names.
 - **Dialogs stop it.** A command that opens a dialog waits for you to finish
   it in Cubase.
 - **It acts on your real project.** Changes are live. They are undoable in
