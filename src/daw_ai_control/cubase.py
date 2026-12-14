@@ -383,16 +383,26 @@ class Cubase:
             if end_seconds - start_seconds > MAX_RECORD_SECONDS:
                 raise BridgeError(f"{bars} bars take {end_seconds - start_seconds:.0f}s to record; "
                                   f"the limit is {MAX_RECORD_SECONDS:.0f}s. Send the notes in shorter sections.")
-            # One bar of run-up lets the clock sync settle before the first note.
-            if start_bar > 1:
-                lead_seconds = seconds_at(start_bar - 1)
-            else:
-                lead_seconds = start_seconds
-
             for name, tag in REC_SWITCHES.items():
                 if before.get(tag) == "On":
                     self.set_value(base, tag, False, root="transport")
                     restore.append((name, lambda tag=tag: self.set_value(base, tag, True, root="transport")))
+
+            # One bar of run-up lets the clock sync settle before the first note. The
+            # transport plays through it and punches in at start_bar (the left locator),
+            # because a part starts wherever recording starts.
+            punch = start_bar > 1
+            if punch:
+                left = TRANSPORT["left_locator"]
+                was_left = self._transport_values([left])[left].replace(" ", "")
+                self.set_value(base, left, f"{start_bar}.1.1.0", root="transport")
+                restore.append(("left locator", lambda: self.set_value(base, left, was_left, root="transport")))
+                self.set_value(base, REC_SWITCHES["punch in"], True, root="transport")
+                restore.append(("punch in", lambda: self.set_value(
+                    base, REC_SWITCHES["punch in"], False, root="transport")))
+                lead_seconds = seconds_at(start_bar - 1)
+            else:
+                lead_seconds = start_seconds
             mode = before.get(REC["start_mode"])
             if mode != "Start at Cursor":
                 self.set_value(base, REC["start_mode"], "Start at Cursor", root="transport")
@@ -419,10 +429,11 @@ class Cubase:
                         self.set_value(row_id, CHANNEL["record_enable"], wanted == "On")
             restore.append(("track selection and record-enable", restore_tracks))
 
-            if not self.run_command("Transport", "Record")["triggered"]:
+            if not self.run_command("Transport", "Start" if punch else "Record")["triggered"]:
                 raise BridgeError("Cubase cannot start recording right now")
             started = True
-            offset, uncertainty = self._sync_clock(lead_seconds, start_seconds + events[0][0] * beat_seconds)
+            offset, uncertainty = self._sync_clock(lead_seconds, start_seconds + events[0][0] * beat_seconds,
+                                                   REC["playing"] if punch else REC["recording"])
 
             bridge = self._bridge
             # Everything must be over before the stop, and the stop before the bar line.
@@ -447,6 +458,9 @@ class Cubase:
                     bridge.send_midi([0x80, pitch, 0])
                     sounding.discard(pitch)
             _wait_until(min(time.perf_counter() + 0.25, stop_due))
+            if punch and self._transport_values([REC["recording"]]).get(REC["recording"]) != "On":
+                problems.append("Cubase played but did not punch in at the left locator, so "
+                                "nothing was recorded.")
         finally:
             if self._bridge is not None:
                 for pitch in sounding:
@@ -490,8 +504,10 @@ class Cubase:
             out["not_restored"] = problems
         return out
 
-    def _sync_clock(self, lead_seconds: float, first_note_seconds: float) -> tuple[float, float]:
-        """Find the wall-clock time of project second 0 while Cubase rolls.
+    def _sync_clock(self, lead_seconds: float, first_note_seconds: float,
+                    rolling_tag: int) -> tuple[float, float]:
+        """Find the wall-clock time of project second 0 while Cubase rolls
+        (rolling_tag reads "On").
 
         Each reading of the project time was taken somewhere between sending
         the request and getting the reply, which bounds the answer from both
@@ -500,10 +516,10 @@ class Cubase:
         give_up = time.perf_counter() + 4.0
         while True:
             sent = time.perf_counter()
-            now = self._transport_values([REC["seconds"], REC["recording"]])
+            now = self._transport_values([REC["seconds"], rolling_tag])
             got = time.perf_counter()
             project = _clock_seconds(now[REC["seconds"]])
-            if now.get(REC["recording"]) == "On" and project > lead_seconds + 0.02:
+            if now.get(rolling_tag) == "On" and project > lead_seconds + 0.02:
                 low, high, good = max(low, sent - project), min(high, got - project), good + 1
                 offset = (low + high) / 2
                 if good >= 3 and (good >= 25 or offset + first_note_seconds - got < 0.2):
