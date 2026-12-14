@@ -7,8 +7,10 @@ import time
 
 from mcp.server.mcpserver import MCPServer
 
+from . import mediabay
 from .bridge import BridgeError
 from .cubase import TRANSPORT, TRANSPORT_COMMANDS, Cubase
+from .mediabay import MediaBayError
 
 INSTRUCTIONS = """Controls a running Cubase through a MIDI Remote bridge script.
 
@@ -25,7 +27,11 @@ Limits: timeline content (notes, audio events, parts) cannot be read or edited.
 The one way to add notes is record_midi, which plays them into a track in real
 time while Cubase records. Commands that open a dialog stop at the dialog for
 the user to complete.
-Changes go to the user's real project; they are undoable in Cubase."""
+Changes go to the user's real project; they are undoable in Cubase.
+
+search_media finds samples, loops and presets in the user's MediaBay. It can
+not put them into the project: give the user the exact name to find in
+MediaBay, or the file path for loose files."""
 
 server = MCPServer("cubase", instructions=INSTRUCTIONS)
 cubase = Cubase()
@@ -34,7 +40,7 @@ cubase = Cubase()
 def reply(build) -> str:
     try:
         return json.dumps(build(), ensure_ascii=False, indent=1)
-    except BridgeError as error:
+    except (BridgeError, MediaBayError) as error:
         return f"Error: {error}"
 
 
@@ -207,6 +213,36 @@ def record_midi(channel: str, notes: list[dict], start_bar: int = 1) -> str:
         there is no run-up and the first notes can land late.
     """
     return reply(lambda: cubase.record_midi(channel, notes, start_bar))
+
+
+@server.tool()
+def search_media(text: str = "", media_type: str = "", category: str = "", style: str = "",
+                 key: str = "", tempo_min: float | None = None, tempo_max: float | None = None,
+                 limit: int = 25) -> str:
+    """Search the user's MediaBay (samples, loops, MIDI loops, presets) by
+    name and tags. Reads MediaBay's index file directly; Cubase need not be
+    running. Results are sorted by rating, then name.
+
+    text: words that must all appear in the name, category, style, character
+        or library (e.g. "dark kick").
+    media_type: audio, midi_loop, midi, preset, track_preset, fx_chain,
+        strip_preset, pattern, chord_pads or groove_agent.
+    category: e.g. "Bass", "Drum&Perc", "Kick Drum", "Synth Lead".
+    style: e.g. "Electronica/Dance", "Techno".
+    key: root note such as "G#" or "Bb". The key holds no major/minor; many
+        items carry "Major" or "Minor" in their character, so add the word
+        to text (e.g. key="G#", text="minor").
+    tempo_min, tempo_max: BPM range.
+    limit: results to return, up to 100.
+
+    Each result has a location: a file path for loose files on disk, or
+    "library" for content inside Steinberg sound libraries, which only
+    MediaBay can open. Nothing is inserted into the project: tell the user the
+    exact name to search for in MediaBay. The index can list items that are
+    no longer installed.
+    """
+    return reply(lambda: mediabay.search(text or None, media_type or None, category or None,
+                                         style or None, key or None, tempo_min, tempo_max, limit))
 
 
 @server.tool()
