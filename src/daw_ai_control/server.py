@@ -191,7 +191,9 @@ def record_midi(channel: str, notes: list[dict], start_bar: int = 1) -> str:
     Cubase while it records. Runs in real time: 8 bars take as long as 8 bars
     play, up to 120 seconds per call. The transport must be stopped. Cubase
     creates a new part; existing parts are not edited. Timing is close but
-    not sample-exact, so suggest quantizing the part afterwards.
+    not sample-exact, so suggest quantizing the part afterwards. The part
+    covers whole bars: recording stops just before the bar line after the
+    last note, and a note that reaches that line is cut slightly short.
 
     channel: name or id of the track to record on. Its MIDI input must be
         "All MIDI Inputs" (the Cubase default).

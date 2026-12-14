@@ -43,6 +43,9 @@ REC_SWITCHES = {"cycle": 4022, "punch in": 4020, "punch out": 4021, "precount": 
 NOT_MIDI_TRACK = ("audio", "output", "input", "group", "fx", "vca")
 MAX_RECORD_SECONDS = 120.0
 MAX_NOTES = 2000
+# Recording stops this long before the bar line that ends the part. Cubase rounds
+# a part up to the next bar line, so a stop that lands past the line adds a bar.
+STOP_GUARD_SECONDS = 0.08
 RISKY_COMMAND = re.compile(r"\b(quit|close|revert)\b", re.IGNORECASE)
 
 
@@ -368,6 +371,8 @@ class Cubase:
         sounding: set[int] = set()
         started = False
         problems: list[str] = []
+        late = shortened = dropped = 0
+        overran = False
         try:
             restore.append(("cursor position", lambda: self.set_value(
                 base, REC["position"], before[REC["position"]].replace(" ", ""), root="transport")))
@@ -420,19 +425,28 @@ class Cubase:
             offset, uncertainty = self._sync_clock(lead_seconds, start_seconds + events[0][0] * beat_seconds)
 
             bridge = self._bridge
-            late = 0
+            # Everything must be over before the stop, and the stop before the bar line.
+            stop_due = offset + end_seconds - STOP_GUARD_SECONDS
+            last_off = stop_due - 0.015
             for beat, is_on, pitch, velocity in events:
                 due = offset + start_seconds + beat * beat_seconds
-                if is_on and time.perf_counter() - due > 0.01:
-                    late += 1
-                _wait_until(due)
                 if is_on:
+                    if due > last_off - 0.005:
+                        dropped += 1
+                        continue
+                    if time.perf_counter() - due > 0.01:
+                        late += 1
+                    _wait_until(due)
                     bridge.send_midi([0x90, pitch, velocity])
                     sounding.add(pitch)
-                else:
+                elif pitch in sounding:
+                    if due > last_off:
+                        due = last_off
+                        shortened += 1
+                    _wait_until(due)
                     bridge.send_midi([0x80, pitch, 0])
                     sounding.discard(pitch)
-            _wait_until(time.perf_counter() + 0.25)
+            _wait_until(min(time.perf_counter() + 0.25, stop_due))
         finally:
             if self._bridge is not None:
                 for pitch in sounding:
@@ -441,6 +455,9 @@ class Cubase:
                 try:
                     self.run_command("Transport", "Stop")
                     time.sleep(0.3)
+                    # The cursor rests where Cubase stopped, unless it is set to return to the start.
+                    stopped_at = _clock_seconds(self._transport_values([REC["seconds"]])[REC["seconds"]])
+                    overran = stopped_at >= end_seconds
                 except BridgeError as error:
                     problems.append(f"stop: {error}")
             for name, undo in reversed(restore):
@@ -451,10 +468,24 @@ class Cubase:
 
         out = {"channel": target["name"], "notes": len(events) // 2, "from_bar": start_bar, "bars": bars,
                "tempo": round(60 / beat_seconds, 2), "sync_uncertainty_ms": round(uncertainty * 1000, 1)}
+        notes_out = []
         if late:
             out["late_notes"] = late
-            out["note"] = ("Some notes at the very start were sent late because recording had no run-up "
-                           "(bar 1). Quantize the part, or start at bar 2 or later.")
+            notes_out.append("Some notes at the very start were sent late because recording had no run-up "
+                             "(bar 1). Quantize the part, or start at bar 2 or later.")
+        if shortened:
+            out["shortened_notes"] = shortened
+            notes_out.append(f"Notes reaching the last {STOP_GUARD_SECONDS * 1000:.0f} ms of the final bar were "
+                             "cut short, so that recording stops before the bar line and the part is not "
+                             "a bar too long. Quantize their lengths if that matters.")
+        if dropped:
+            out["dropped_notes"] = dropped
+            notes_out.append(f"Notes starting in the last {STOP_GUARD_SECONDS * 1000:.0f} ms of the final bar "
+                             "were not played. Record them again in a longer take.")
+        if overran:
+            notes_out.append("Cubase stopped after the bar line, so the part is probably one bar too long.")
+        if notes_out:
+            out["note"] = " ".join(notes_out)
         if problems:
             out["not_restored"] = problems
         return out
