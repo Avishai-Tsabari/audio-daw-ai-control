@@ -23,11 +23,19 @@ Once connected, talk in plain language:
 - "Put a compressor on the vocal chops"
 - "Set the locators to bars 5-9 and turn on cycle"
 - "Render the selected part in place"
+- "Record a four-bar house stab pattern in A minor on the stabs track, from bar 5"
 
 ## Limits
 
 - **No timeline access.** Notes, parts and audio events cannot be read or
   edited. Cubase's MIDI Remote API does not expose them.
+- **Notes are written by recording.** The one way to add notes is
+  `record_midi`, which plays them into a track while Cubase records. It runs
+  in real time (8 bars take as long as 8 bars play), needs the transport
+  stopped, assumes a constant tempo across the recorded bars, and its timing
+  is close but not exact, so quantize the new part if it matters. The track's
+  MIDI input must be "All MIDI Inputs", and the transport's time displays must
+  be Bars+Beats (primary) and Seconds (secondary).
 - **Dialogs stop it.** A command that opens a dialog waits for you to finish
   it in Cubase.
 - **It acts on your real project.** Changes are live. They are undoable in
@@ -91,6 +99,7 @@ installer:
 | `browse`, `list_parameters`, `set_parameter` | Walk the mixer tree and set any parameter, including plug-in parameters |
 | `search_plugins`, `load_plugin`, `remove_plugin` | Manage insert slots |
 | `get_transport`, `set_transport`, `transport` | Position, locators, cycle, metronome, play/stop/record |
+| `record_midi` | Write notes onto a track by playing them in while Cubase records |
 | `search_commands`, `run_command` | Find and trigger any Cubase key command |
 
 ## How it works

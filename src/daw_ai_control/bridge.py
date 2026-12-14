@@ -63,6 +63,10 @@ class Bridge:
         if waiter is not None:
             waiter.put(body)
 
+    def send_midi(self, message: list[int]) -> None:
+        """Send one plain MIDI message (a note, not a bridge request)."""
+        self._out.send_message(message)
+
     def request(self, op: str, timeout: float = 3.0, **fields):
         """Send one request and return its result, raising on error or timeout."""
         with self._lock:
